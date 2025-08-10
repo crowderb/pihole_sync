@@ -1,0 +1,32 @@
+{
+  "master": {
+    "hostname": "pihole-master.local",
+    "password": "CHANGE_ME",
+    "auth_scheme": "https",
+    "hosts_scheme": "http",
+    "insecure_skip_verify": true,
+    "request_timeout_seconds": 15
+  },
+  "replicas": [
+    {
+      "hostname": "pihole-replica-1.local",
+      "password": "CHANGE_ME",
+      "auth_scheme": "https",
+      "hosts_scheme": "http",
+      "insecure_skip_verify": true,
+      "request_timeout_seconds": 15
+    },
+    {
+      "hostname": "pihole-replica-2.local",
+      "password": "CHANGE_ME",
+      "auth_scheme": "https",
+      "hosts_scheme": "http",
+      "insecure_skip_verify": true,
+      "request_timeout_seconds": 15
+    }
+  ],
+  "refresh_interval": "30s",
+  "log_level": "info",
+  "log_file": "/var/log/pihole-sync.log",
+  "dry_run": true
+}

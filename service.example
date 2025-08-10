@@ -1,0 +1,23 @@
+# This could be added to /etc/systemd/system/pihole-sync.service
+[Unit]
+Description=Pi-hole hosts sync
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/pihole_sync -config
+tc/pihole-sync/config.json
+WorkingDirectory=/etc/pihole-sync
+Restart=always
+RestartSec=5
+User=pihole
+Group=pihole
+AmbientCapabilities=CAP_NET_RAW
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+
