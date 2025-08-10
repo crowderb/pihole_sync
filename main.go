@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"strings"
 	"sync/atomic"
@@ -367,8 +368,14 @@ func authenticate(ctx context.Context, client *http.Client, sc ServerConfig) (Se
 	if sid == "" {
 		return SessionTokens{}, errors.New("auth succeeded but no SID found in response")
 	}
-    logf(levelDebug, "authenticated to %s; sid len=%d, csrf len=%d", sc.Hostname, len(sid), len(csrf))
-    return SessionTokens{SID: sid, CSRF: csrf}, nil
+    // Determine expiry if provided by API (e.g., validity seconds or absolute expiry)
+    var expiresAt time.Time
+    if exp, ok := extractExpiry(decoded); ok {
+        // small safety margin
+        expiresAt = exp.Add(-10 * time.Second)
+    }
+    logf(levelDebug, "authenticated to %s; sid len=%d, csrf len=%d, expiry_set=%t", sc.Hostname, len(sid), len(csrf), !expiresAt.IsZero())
+    return SessionTokens{SID: sid, CSRF: csrf, ExpiresAt: expiresAt}, nil
 }
 
 func fetchHosts(ctx context.Context, client *http.Client, sc ServerConfig, sm *SessionManager) ([]HostRecord, error) {
@@ -1105,4 +1112,88 @@ func extractString(decoded any, keys []string) string {
         }
     }
     return ""
+}
+
+// extractExpiry tries to locate an expiry or validity field and converts it to absolute time.
+// Supported shapes:
+// - validity: seconds from now (number or numeric string)
+// - expires/expires_at/expiry/exp: unix seconds (>=1e9) or milliseconds (>=1e12), or RFC3339 string
+func extractExpiry(decoded any) (time.Time, bool) {
+    m, ok := decoded.(map[string]any)
+    if !ok {
+        return time.Time{}, false
+    }
+    // Candidate keys in priority order
+    keys := []string{
+        "validity", "session.validity",
+        "expires_at", "expires", "expiry", "exp",
+        "session.expires_at", "session.expires", "session.expiry", "session.exp",
+    }
+    for _, k := range keys {
+        var val any
+        if strings.Contains(k, ".") {
+            val = getNested(m, k)
+        } else {
+            val = m[k]
+        }
+        if val == nil {
+            continue
+        }
+        switch v := val.(type) {
+        case float64:
+            return interpretExpiryNumber(v)
+        case json.Number:
+            if f, err := v.Float64(); err == nil {
+                return interpretExpiryNumber(f)
+            }
+        case string:
+            s := strings.TrimSpace(v)
+            if s == "" {
+                continue
+            }
+            // Try RFC3339 first
+            if t, err := time.Parse(time.RFC3339, s); err == nil {
+                return t, true
+            }
+            // Try as integer
+            if i, err := strconv.ParseInt(s, 10, 64); err == nil {
+                return interpretExpiryInt(i)
+            }
+            // Try as float seconds
+            if f, err := strconv.ParseFloat(s, 64); err == nil {
+                return interpretExpiryNumber(f)
+            }
+        }
+    }
+    return time.Time{}, false
+}
+
+func interpretExpiryNumber(n float64) (time.Time, bool) {
+    now := time.Now()
+    // Heuristic: treat large values as timestamps
+    if n >= 1e12 { // milliseconds since epoch
+        sec := int64(n) / 1000
+        return time.Unix(sec, 0), true
+    }
+    if n >= 1e9 { // seconds since epoch
+        return time.Unix(int64(n), 0), true
+    }
+    if n > 0 { // seconds from now
+        return now.Add(time.Duration(n * float64(time.Second))), true
+    }
+    return time.Time{}, false
+}
+
+func interpretExpiryInt(i int64) (time.Time, bool) {
+    now := time.Now()
+    if i >= 1e12 { // ms since epoch
+        return time.Unix(i/1000, 0), true
+    }
+    if i >= 1e9 { // s since epoch
+        return time.Unix(i, 0), true
+    }
+    if i > 0 { // seconds from now
+        return now.Add(time.Duration(i) * time.Second), true
+    }
+    return time.Time{}, false
 }
